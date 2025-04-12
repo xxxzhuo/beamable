@@ -5,7 +5,7 @@ import math
 import random
 
 import traceback
-
+import requests
 import requests
 from eth_account.messages import encode_defunct
 from web3 import Web3
@@ -51,12 +51,7 @@ def generate_random_words(max_length=180):
     # 返回生成的单词字符串和统计信息
     result = ' '.join(words)
     return result
-# walletLogin https://slogain.gg/srv/api/user/walletLogin
-# newPost https://slogain.gg/srv/api/post/newPost
 
-RPC_URL_LOGIN = "https://slogain.gg/srv/api/user/walletLogin"
-RPC_URL_POST = "https://slogain.gg/srv/api/post/newPost"
-RPC_URL_PROFILE= "https://slogain.gg/srv/api/user/getMyProfile"
 def getAbi(path):
     file = open(path, "rb")
     abi = json.load(file)
@@ -96,177 +91,13 @@ RPC_URL_LIST = [
 
 
 class Bot:
-    def __init__(self, priv_key, proxy=STABLE_PROXY):
-        self.priv_key = priv_key
-        self.address = getPubKeyByPrivKey(self.priv_key)
-        self.rpc_url = random.choice(RPC_URL_LIST)
-        self.web3 = Web3(Web3.HTTPProvider(self.rpc_url))
-        self.contract_checkin = self.web3.eth.contract(address=Web3.to_checksum_address("0xA63c3D326a9cc14d2a681d178a2D7406f6Df5113"), abi=getAbi("abi/abi_checkin.json"))
+    def __init__(self, token, proxy=STABLE_PROXY):
         self.token = None
         self.proxy = proxy
         self.user_agent = None
-    def sign_message(self, message):
-        """使用私钥对消息进行签名"""
-        try:
-            # 构造符合以太坊签名格式的消息
-            message_bytes = encode_defunct(text=message)
-
-            # 使用私钥进行签名
-            signed_message = self.web3.eth.account.sign_message(
-                message_bytes,
-                private_key=self.priv_key
-            )
-
-            return signed_message.signature.hex()
-        except Exception as e:
-            print(f"签名失败: {str(e)}")
-            return None
-    def walletLogin(self):
-        headers = {
-            "user-agent": self.user_agent,
-            "content-type": "application/json",
-            "referer": "https://botanix.slogain.gg/",
-
-        }
-
-        try:
-            timestamp = int(time.time())
-            message = f"The signature is not used to initiate any transaction, only to validate the address and generate the access token to the server side.{timestamp}"
-            signature = self.sign_message(message)
-
-            if not signature:
-                print("获取签名失败")
-                return None
-
-            payload = {
-                "sign": "0x"+signature,
-                "address": self.address,
-                "slat": timestamp,
-                "chainId": 3636
-            }
-
-            # 打印请求信息
-           #print("请求 URL:", RPC_URL_LOGIN)
-            #print("请求头:", headers)
-           # print("请求数据:", payload)
-
-            response = requests.post(
-                RPC_URL_LOGIN,
-                json=payload,
-                headers=headers,
-                timeout=15, proxies=getProxy(self.proxy)
-            )
-
-            # 打印响应信息
-            #print("响应状态码:", response.status_code)
-            #print("响应内容:", response.text)
-
-            response.raise_for_status()
-            token = response.json()["data"]["token"]
-            self.token = token
-            return token
-
-        except :
-            return 0
-
-    def getMyProfile(self):  #获取BP余额
-        headers = {
-            "user-agent": self.user_agent,
-            "content-type": "application/json",
-            "referer": "https://botanix.slogain.gg/",
-            "Authorization": self.token
-        }
-
-        response = requests.get(
-            RPC_URL_PROFILE,
-            headers=headers,
-            timeout=15, proxies=getProxy(self.proxy)
-        )
-
-        # 打印响应信息
-        # print("响应状态码:", response.status_code)
-        # print("响应内容:", response.text)
-
-        #balance = response.json().get('data', {}).get('balance')
-        balance = response.json()['data']['balance']
-        return balance
-
-
-    def newPost(self):
-
-        token = self.walletLogin()
-        headers = {
-            "user-agent": self.user_agent,
-            "content-type": "application/json",
-            "referer": "https://botanix.slogain.gg/",
-            "Authorization": token
-        }
-        slogain = generate_random_words()
-
-        payload = {
-            "postContent": slogain
-        }
-
-        # 打印请求信息
-        # print("请求 URL:", RPC_URL_POST)
-        # print("请求头:", headers)
-        # print("请求数据:", payload)
-
-        response = requests.post(
-            RPC_URL_POST,
-            json=payload,
-            headers=headers,
-            timeout=15, proxies=getProxy(self.proxy)
-        )
-
-        # 打印响应信息
-        # print("响应状态码:", response.status_code)
-        #print("响应内容:", response.text)
-
-        response.raise_for_status()
-
-        return response.json()
-
-    def getETHBalance(self): # 获取账号ETH余额
-        balance = self.web3.eth.get_balance(Web3.to_checksum_address(self.address))
-        return balance
-
-
-    def checkin(self):
-        chain_gas_price = self.web3.eth.gas_price
-        value = random.randint(Web3.to_wei(1, "gwei"), Web3.to_wei(20, "gwei"))
-        nonce = self.web3.eth.get_transaction_count(self.address)
-        txn = self.contract_checkin.functions.depositBTC(value).build_transaction({
-            'chainId': self.web3.eth.chain_id,
-            'from': self.address,
-            'gas': random.randint(400000, 600000),
-            'gasPrice': chain_gas_price,
-            'nonce': nonce,
-            'value': value
-        })
-        signed_txn = self.web3.eth.account.sign_transaction(txn, private_key=self.priv_key)
-        tx_hash = self.web3.eth.send_raw_transaction(signed_txn.raw_transaction)
-        return tx_hash.hex()
-
-    def getTxReceipt(self, tx_hash):
-        try:
-            receipt = self.web3.eth.get_transaction_receipt(tx_hash)
-            return receipt
-        except:
-            #traceback.print_exc()
-            return None
 
 
 
-
-if __name__ == '__main__':
-    priv_key = "0000000000000000000000000000000000000000000000000000000000000012"
-    bot = Bot(priv_key=priv_key)
-    print(bot.address)
-    #bot.createProxyWithNonce()
-    #bot.shipPackage()
-    #bot.createProxyWithNonce(2)
-    print(bot.web3.eth.gas_price / 10 ** 9)
 
 
 
